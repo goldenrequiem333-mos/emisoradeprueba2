@@ -403,6 +403,7 @@ a { color: inherit; text-decoration: none; }
   .hero-description { max-width: 245px; font-size: 11px; }
   .hero-art { right: -92px; opacity: .38; transform: translateY(-50%) scale(.75); }
   .hero-copy { z-index: 1; }
+  .login-form input { min-height: 44px; font-size: 16px; }
   .publish-cta { align-items: stretch; flex-direction: column; gap: 12px; margin-top: 15px; padding: 16px; }
   .publish-cta-copy h2 { font-size: 15px; }
   .whatsapp-button { align-self: flex-start; }

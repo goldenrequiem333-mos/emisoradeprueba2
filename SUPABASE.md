@@ -16,7 +16,12 @@
 5. Si quieres que los usuarios puedan crear sus propias cuentas, activa el registro por correo en **Authentication → Sign In / Providers → Email**. Decide si quieres exigir confirmación del correo.
 6. Abre la web con Live Server y entra en **Panel admin**. Los administradores autorizados podrán gestionar todas las emisoras; cualquier usuario que inicie sesión podrá crear y borrar las suyas, hasta un máximo de 5.
 
-Para que funcione la recuperación de contraseña, añade la dirección desde la que sirves la web a **Authentication → URL Configuration → Redirect URLs** en Supabase. El enlace de recuperación devolverá al usuario a la página actual.
+Para que funcionen el inicio de sesión y la recuperación de contraseña:
+
+- Comprueba que **Authentication → Sign In / Providers → Email** esté habilitado y que el usuario exista en **Authentication → Users**. Si está activa la confirmación de correo, cada usuario debe confirmar su dirección antes de iniciar sesión.
+- Configura el envío de correos en **Authentication → SMTP Settings** (o el proveedor de correo habilitado en tu proyecto). Sin un servicio de correo válido, los enlaces de confirmación y recuperación no llegarán.
+- En **Authentication → URL Configuration**, configura **Site URL** con la dirección pública de tu web y agrega también esa dirección a **Redirect URLs**. En desarrollo, agrega la URL exacta que uses, por ejemplo `http://127.0.0.1:5500/index.html`. La aplicación devuelve el enlace de recuperación a la página actual; el dominio y la ruta tienen que estar permitidos.
+- Si aparece que el enlace de recuperación no está permitido, revisa la URL exacta en **Redirect URLs**. Si el correo no llega, revisa también spam, los límites del proveedor y su configuración SMTP.
 
 Iniciar sesión no concede por sí solo permisos de administrador. Si el panel dice que la cuenta no está autorizada, comprueba que:
 

@@ -518,7 +518,7 @@ function openAdmin() {
   adminModal.hidden = false;
   document.body.style.overflow = "hidden";
   if (!client) return;
-  if (!authUser) document.querySelector("#admin-email").focus();
+  if (!authUser) focusAuthField("#admin-email");
   else if (isRadioAdmin) document.querySelector("#station-name").focus();
 }
 
@@ -526,6 +526,11 @@ function closeAdmin() {
   adminModal.hidden = true;
   document.body.style.overflow = "";
   document.querySelector("#admin-trigger").focus();
+}
+
+function focusAuthField(selector) {
+  if (window.matchMedia("(max-width: 700px)").matches) return;
+  document.querySelector(selector).focus();
 }
 
 function optimizeImage(file, maxDimension, maxBytes) {
@@ -670,7 +675,11 @@ loginForm.addEventListener("submit", async (event) => {
     loginForm.reset();
   } catch (error) {
     console.error("No se pudo iniciar sesión:", error);
-    setFormError(loginError, "No se pudo iniciar sesión. Revisa el correo y la contraseña.");
+    setFormError(loginError, error?.code === "email_not_confirmed"
+      ? "Confirma tu correo desde el enlace que te enviamos y vuelve a iniciar sesión."
+      : error?.code === "over_request_rate_limit"
+        ? "Se han realizado demasiados intentos. Espera un momento antes de volver a intentarlo."
+        : "No se pudo iniciar sesión. Revisa el correo y la contraseña.");
   } finally {
     submitButton.disabled = false;
     submitButton.textContent = "Iniciar sesión";
@@ -684,13 +693,13 @@ document.querySelector("#forgot-password-button").addEventListener("click", () =
   resetEmail.value = document.querySelector("#admin-email").value.trim();
   authView = "request-reset";
   updateAdminControls();
-  resetEmail.focus();
+  focusAuthField("#reset-email");
 });
 
 document.querySelector("#back-to-login-button").addEventListener("click", () => {
   authView = "login";
   updateAdminControls();
-  document.querySelector("#admin-email").focus();
+  focusAuthField("#admin-email");
 });
 
 passwordResetForm.addEventListener("submit", async (event) => {
@@ -710,7 +719,11 @@ passwordResetForm.addEventListener("submit", async (event) => {
     resetMessage.hidden = false;
   } catch (error) {
     console.error("No se pudo enviar el enlace de recuperación:", error);
-    setFormError(resetError, "No se pudo enviar el enlace. Comprueba el correo y la configuración de Supabase.");
+    setFormError(resetError, error?.code === "redirect_to_not_allowed"
+      ? "Supabase bloqueó el enlace. Añade la dirección de esta web en Authentication → URL Configuration → Redirect URLs."
+      : error?.code === "over_request_rate_limit"
+        ? "Se han solicitado demasiados enlaces. Espera un momento y vuelve a intentarlo."
+        : "No se pudo enviar el enlace. Comprueba el correo y la configuración de correo de Supabase.");
   } finally {
     button.disabled = false;
     button.textContent = "Enviar enlace";
@@ -769,6 +782,12 @@ document.querySelector("#signup-button").addEventListener("click", async () => {
   if (!loginForm.reportValidity()) return;
 
   const formData = new FormData(loginForm);
+  if (String(formData.get("password")).length < 8) {
+    setFormError(loginError, "La contraseña debe tener al menos 8 caracteres para crear una cuenta.");
+    document.querySelector("#admin-password").focus();
+    return;
+  }
+
   const button = document.querySelector("#signup-button");
   button.disabled = true;
   button.textContent = "Creando cuenta…";
@@ -950,7 +969,7 @@ if (!configured) {
     if (event === "PASSWORD_RECOVERY") {
       adminModal.hidden = false;
       document.body.style.overflow = "hidden";
-      queueMicrotask(() => document.querySelector("#new-password").focus());
+      queueMicrotask(() => focusAuthField("#new-password"));
     }
     if (authUser) queueMicrotask(() => verifyAdmin(generation));
   });
