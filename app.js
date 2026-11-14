@@ -1,6 +1,6 @@
 const PAGE_SIZE = 12;
 const STORAGE_BUCKET = "radio-images";
-const STATION_COLUMNS = "id,name,genre,stream_url,image_url,logo_url,created_at";
+const STATION_COLUMNS = "id,name,genre,city,stream_url,image_url,logo_url,created_at";
 
 const stationGrid = document.querySelector("#station-grid");
 const stationCount = document.querySelector("#station-count");
@@ -64,6 +64,21 @@ let authGeneration = 0;
 let authView = "login";
 let toastTimeout;
 
+function getRecoveryLinkError() {
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  const errorParams = new URLSearchParams(window.location.search);
+  const code = hashParams.get("error_code") || errorParams.get("error_code");
+  const error = hashParams.get("error") || errorParams.get("error");
+  if (!code && !error) return "";
+
+  if (code === "otp_expired" || error === "access_denied") {
+    return "Este enlace de recuperación venció o ya fue utilizado. Solicita uno nuevo.";
+  }
+  return "No se pudo validar el enlace de recuperación. Solicita uno nuevo y ábrelo desde el mismo correo.";
+}
+
+const recoveryLinkError = getRecoveryLinkError();
+
 function isHttpUrl(value) {
   try {
     const url = new URL(value);
@@ -106,6 +121,7 @@ function mapStation(row) {
     id: row.id,
     name: row.name,
     genre: row.genre || "Variado",
+    city: row.city || "",
     streamUrl: row.stream_url,
     imageUrl: row.image_url,
     logoUrl: row.logo_url,
@@ -129,19 +145,17 @@ function makeStationCard(station) {
   const liveBadge = makeElement("div", "station-live");
   liveBadge.append(makeElement("span", "live-pulse"), document.createTextNode(" EN DIRECTO"));
 
-  const logo = makeElement("img", "station-logo");
-  logo.src = station.logoUrl;
-  logo.alt = `Logo de ${station.name}`;
-  logo.loading = "lazy";
-  logo.addEventListener("error", () => {
-    logo.replaceWith(makeElement("div", "station-logo station-logo-fallback", station.name.slice(0, 1).toUpperCase()));
-  }, { once: true });
-  art.append(cover, liveBadge, logo);
+  art.append(cover, liveBadge);
 
   const info = makeElement("div", "station-info");
   info.append(makeElement("h3", "station-title", station.name));
   const metadata = makeElement("div", "station-metadata");
   metadata.append(makeElement("span", "genre-badge", station.genre));
+  if (station.city) {
+    const cityBadge = makeElement("span", "genre-badge city-badge", station.city);
+    cityBadge.setAttribute("aria-label", `Ciudad: ${station.city}`);
+    metadata.append(cityBadge);
+  }
   metadata.append(makeElement("span", "station-subtitle", "Radio en vivo"));
   info.append(metadata);
   const player = makeElement("audio", "station-player");
@@ -274,7 +288,7 @@ async function loadAdminStations(page) {
       .select(STATION_COLUMNS, { count: "exact" });
     if (adminSearchTerm) {
       const escapedTerm = adminSearchTerm.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-      query = query.or(`name.ilike."%${escapedTerm}%",genre.ilike."%${escapedTerm}%"`);
+      query = query.or(`name.ilike."%${escapedTerm}%",genre.ilike."%${escapedTerm}%",city.ilike."%${escapedTerm}%"`);
     }
     const { data, error, count } = await query
       .order("created_at", { ascending: false })
@@ -329,7 +343,7 @@ function renderEmptyState() {
   if (searchTerm) {
     empty.append(makeElement("div", "empty-icon", "⌕"));
     empty.append(makeElement("h3", "", "No se encontraron emisoras"));
-    empty.append(makeElement("p", "", "Prueba con otro nombre o género, o limpia la búsqueda."));
+    empty.append(makeElement("p", "", "Prueba con otro nombre, género o ciudad, o limpia la búsqueda."));
   } else {
     empty.append(makeElement("div", "empty-icon", "♫"));
     empty.append(makeElement("h3", "", "Tu dial está esperando"));
@@ -391,7 +405,7 @@ async function loadPage(page) {
       .select(STATION_COLUMNS, { count: "exact" });
     if (searchTerm) {
       const escapedTerm = searchTerm.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-      query = query.or(`name.ilike."%${escapedTerm}%",genre.ilike."%${escapedTerm}%"`);
+      query = query.or(`name.ilike."%${escapedTerm}%",genre.ilike."%${escapedTerm}%",city.ilike."%${escapedTerm}%"`);
     }
     const { data, error, count } = await query
       .order("created_at", { ascending: false })
@@ -412,8 +426,8 @@ async function loadPage(page) {
   } catch (error) {
     if (requestGeneration !== pageRequestGeneration) return;
     console.error("No se pudieron cargar las emisoras de Supabase:", error);
-    paginationStatus.textContent = error.message?.includes("genre")
-      ? "Falta la columna «genre» en Supabase. Ejecuta el SQL de actualización indicado en SUPABASE.md."
+    paginationStatus.textContent = error.message?.includes("genre") || error.message?.includes("city")
+      ? "Falta una columna de emisoras en Supabase. Ejecuta el SQL de actualización indicado en SUPABASE.md."
       : "No se pudieron cargar las emisoras. Comprueba la conexión e inténtalo de nuevo.";
     paginationStatus.classList.add("error");
     const retry = makeElement("button", "page-button", "Reintentar");
@@ -454,6 +468,9 @@ function showSetupError(message) {
 function updateAdminControls() {
   const configured = Boolean(client);
   const canManageStations = Boolean(authUser) && !isCheckingAdmin && !adminCheckFailed && authView !== "set-password";
+  adminIntro.textContent = isRadioAdmin
+    ? "Desde este panel puedes ver las emisoras que publican los usuarios en el sitio y administrar todas las emisoras."
+    : "Crea y administra las emisoras que aparecen en tu web.";
   setupNotice.hidden = configured;
   loginForm.hidden = !configured || Boolean(authUser) || authView !== "login";
   passwordResetForm.hidden = !configured || Boolean(authUser) || authView !== "request-reset";
@@ -697,6 +714,8 @@ document.querySelector("#forgot-password-button").addEventListener("click", () =
 });
 
 document.querySelector("#back-to-login-button").addEventListener("click", () => {
+  resetMessage.hidden = true;
+  resetError.hidden = true;
   authView = "login";
   updateAdminControls();
   focusAuthField("#admin-email");
@@ -723,7 +742,9 @@ passwordResetForm.addEventListener("submit", async (event) => {
       ? "Supabase bloqueó el enlace. Añade la dirección de esta web en Authentication → URL Configuration → Redirect URLs."
       : error?.code === "over_request_rate_limit"
         ? "Se han solicitado demasiados enlaces. Espera un momento y vuelve a intentarlo."
-        : "No se pudo enviar el enlace. Comprueba el correo y la configuración de correo de Supabase.");
+        : error?.code === "email_address_invalid" || error?.code === "validation_failed"
+          ? "El correo no es válido. Revísalo e inténtalo otra vez."
+          : "No se pudo enviar el enlace. Revisa que el usuario exista y que el correo SMTP de Supabase esté configurado.");
   } finally {
     button.disabled = false;
     button.textContent = "Enviar enlace";
@@ -842,23 +863,18 @@ stationForm.addEventListener("submit", async (event) => {
 
   const formData = new FormData(stationForm);
   const imageFile = formData.get("imageFile");
-  const logoFile = formData.get("logoFile");
   const imageUrl = String(formData.get("imageUrl")).trim();
-  const logoUrl = String(formData.get("logoUrl")).trim();
   const name = String(formData.get("name")).trim();
   const streamUrl = String(formData.get("streamUrl")).trim();
   const genre = String(formData.get("genre")).trim();
+  const city = String(formData.get("city")).trim();
 
-  if (!name || !genre || !isHttpUrl(streamUrl)) {
-    setFormError(formError, "Escribe el nombre, el género musical y una URL de radio válida que empiece por http:// o https://.");
+  if (!name || !genre || !city || !isHttpUrl(streamUrl)) {
+    setFormError(formError, "Escribe el nombre, el género, la ciudad y una URL de radio válida que empiece por http:// o https://.");
     return;
   }
   if (!imageFile.size && !isImageSource(imageUrl)) {
     setFormError(formError, "Añade una imagen de portada con una URL válida o elige un archivo.");
-    return;
-  }
-  if (!logoFile.size && !isImageSource(logoUrl)) {
-    setFormError(formError, "Añade un logo con una URL válida o elige un archivo.");
     return;
   }
   if (!isRadioAdmin && managedStations.length >= 5) {
@@ -874,25 +890,19 @@ stationForm.addEventListener("submit", async (event) => {
 
   try {
     let finalImageUrl = imageUrl;
-    let finalLogoUrl = logoUrl;
     if (imageFile.size) {
       const uploaded = await uploadImage(imageFile, id, "cover");
       uploadedPaths.push(uploaded.path);
       finalImageUrl = uploaded.url;
-    }
-    if (logoFile.size) {
-      const uploaded = await uploadImage(logoFile, id, "logo");
-      uploadedPaths.push(uploaded.path);
-      finalLogoUrl = uploaded.url;
     }
 
     const { data, error } = await client.rpc("create_radio_station", {
       p_id: id,
       p_name: name,
       p_genre: genre,
+      p_city: city,
       p_stream_url: streamUrl,
       p_image_url: finalImageUrl,
-      p_logo_url: finalLogoUrl,
     });
     if (error) throw error;
 
@@ -946,10 +956,18 @@ if (!configured) {
   showSetupError("No se pudo cargar el cliente de Supabase. Comprueba tu conexión e inténtalo de nuevo.");
 } else {
   client = window.supabase.createClient(config.url, config.anonKey);
+  if (recoveryLinkError) {
+    authView = "request-reset";
+    resetError.textContent = recoveryLinkError;
+    resetError.hidden = false;
+    adminModal.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
   updateAdminControls();
   client.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") authView = "set-password";
-    if (event === "SIGNED_OUT") authView = "login";
+    else if (recoveryLinkError) authView = "request-reset";
+    else if (event === "SIGNED_OUT") authView = "login";
     authGeneration += 1;
     adminPageRequestGeneration += 1;
     window.clearTimeout(adminSearchTimeout);
@@ -963,6 +981,12 @@ if (!configured) {
     adminStationSearchClear.hidden = true;
     adminPagination.replaceChildren();
     adminPaginationStatus.textContent = "";
+    if (recoveryLinkError) {
+      resetError.textContent = recoveryLinkError;
+      resetError.hidden = false;
+      adminModal.hidden = false;
+      document.body.style.overflow = "hidden";
+    }
     isCheckingAdmin = Boolean(authUser);
     adminCheckFailed = false;
     updateAdminControls();

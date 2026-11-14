@@ -2,6 +2,7 @@ create table if not exists public.stations (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 60),
   genre text not null default 'Variado' check (char_length(genre) between 1 and 40),
+  city text check (city is null or char_length(trim(city)) between 1 and 60),
   stream_url text not null,
   image_url text not null,
   logo_url text not null,
@@ -11,6 +12,10 @@ create table if not exists public.stations (
 alter table public.stations
   add column if not exists genre text not null default 'Variado'
   check (char_length(genre) between 1 and 40);
+
+alter table public.stations
+  add column if not exists city text
+  check (city is null or char_length(trim(city)) between 1 and 60);
 
 alter table public.stations
   add column if not exists owner_id uuid references auth.users (id) on delete set null;
@@ -42,13 +47,15 @@ $$;
 revoke all on function public.is_radio_admin() from public;
 grant execute on function public.is_radio_admin() to authenticated;
 
+drop function if exists public.create_radio_station(uuid, text, text, text, text, text);
+
 create or replace function public.create_radio_station(
   p_id uuid,
   p_name text,
   p_genre text,
+  p_city text,
   p_stream_url text,
-  p_image_url text,
-  p_logo_url text
+  p_image_url text
 )
 returns public.stations
 language plpgsql
@@ -67,9 +74,10 @@ begin
 
   if char_length(trim(p_name)) not between 1 and 60
      or char_length(trim(p_genre)) not between 1 and 40
+     or p_city is null
+     or char_length(trim(p_city)) not between 1 and 60
      or p_stream_url !~* '^https?://'
-     or p_image_url !~* '^https?://'
-     or p_logo_url !~* '^https?://' then
+     or p_image_url !~* '^https?://' then
     raise exception using errcode = '22023', message = 'invalid_station_data';
   end if;
 
@@ -85,14 +93,15 @@ begin
     end if;
   end if;
 
-  insert into public.stations (id, name, genre, stream_url, image_url, logo_url, owner_id)
+  insert into public.stations (id, name, genre, city, stream_url, image_url, logo_url, owner_id)
   values (
     p_id,
     trim(p_name),
     trim(p_genre),
+    trim(p_city),
     trim(p_stream_url),
     trim(p_image_url),
-    trim(p_logo_url),
+    trim(p_image_url),
     case when v_is_admin then null else v_user_id end
   )
   returning * into v_station;
