@@ -1,0 +1,25 @@
+name: Keep Supabase active
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: https://jisuagfoxketzngjvgjv.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_KytpvUJLxzkfGfZl-6c0yQ_5nE5ANCk
+        run: |
+          curl --fail --silent --show-error \
+            --header "apikey: ${SUPABASE_ANON_KEY}" \
+            --header "Accept: application/json" \
+            "${SUPABASE_URL}/rest/v1/stations?select=id&limit=1"
